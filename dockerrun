@@ -1,5 +1,25 @@
 #!/bin/bash
 
+# Destructive behaviour in this container entry point, recorded here and left in
+# place on purpose.  It is not part of the provisioning change that added the guard
+# to ./bootstrap, and fixing it needs its own change (see below).
+#
+# On every container start this script applies ./schema.sql, whatever
+# QLINK_SHOULD_CREATE_DB says.  schema.sql starts with DROP TABLE IF EXISTS, so a
+# container restarted against a MySQL volume that already holds accounts, messages,
+# rooms or bulletins deletes all of it before the server starts.  The loop below
+# retries the load, so it also repeats the delete if MySQL drops the connection
+# part way through.
+#
+# ./bootstrap's guard does not cover this path: the entry point does not call it,
+# and it has no inspection of its own.  QLINK_SHOULD_CREATE_DB=false only skips
+# the privileges file; the schema load below still runs.
+#
+# Remediation, tracked separately from the provisioning change: either call
+# ./bootstrap (and let its guard decide), or apply an idempotent schema/migration
+# step instead of schema.sql.  Until then, do not point this container at a
+# database you want to keep.
+
 retcode=-1
 while (($retcode != 0)); do
   if [ "${QLINK_SHOULD_CREATE_DB}" == "true" ]; then
